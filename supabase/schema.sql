@@ -124,6 +124,10 @@ alter table public.clients
 alter table public.clients
   add column if not exists billing_starts_at timestamptz;  -- calls before this are tests, never billed
 
+-- Summary email detail (2026-12-17, see migrations/20261217_summary_email_mode.sql)
+alter table public.clients
+  add column if not exists summary_email_mode text not null default 'full';  -- 'full' | 'minimal' (no excerpt, no recording link)
+
 -- Client logins read only the columns the portal shows; secrets and cost
 -- basis stay admin/service-role only (migrations/20261023_client_column_grants.sql).
 revoke select on public.clients from anon, authenticated;

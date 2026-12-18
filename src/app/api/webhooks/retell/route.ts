@@ -9,7 +9,7 @@ import {
 } from '@/lib/retell'
 import { reportCallUsageOnce, reportChatUsageDeltas } from '@/lib/metering'
 import { ensureClientFolder, uploadTranscriptToDrive } from '@/lib/drive'
-import { sendCallSummaryEmail, sendChatSummaryEmail } from '@/lib/email'
+import { sendCallSummaryEmail, sendChatSummaryEmail, isMinimalSummaryEmail } from '@/lib/email'
 
 // Receives live VOICE (call_*) and CHAT (chat_*) events from Retell across
 // MANY agents / Retell accounts. A pod can own multiple agents; each pod can
@@ -160,6 +160,7 @@ export async function POST(request: NextRequest) {
           transcript: row.transcript ?? null,
           driveLink,
           dashboardUrl: `${appUrl}/${client.slug}`,
+          minimal: await isMinimalSummaryEmail(supabase, client.id),
         })
         await supabase
           .from('calls')
@@ -246,6 +247,7 @@ export async function POST(request: NextRequest) {
         recordingUrl: call.recording_url ?? null,
         driveLink,
         dashboardUrl: `${appUrl}/${client.slug}`,
+          minimal: await isMinimalSummaryEmail(supabase, client.id),
       })
       await supabase
         .from('calls')
