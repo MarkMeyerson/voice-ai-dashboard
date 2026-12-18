@@ -99,22 +99,26 @@ export default async function ClientDashboard({
       </header>
 
       <div className="mx-auto max-w-4xl space-y-8 p-7">
-        <PaymentMethodCard
-          slug={slug}
-          card={card}
-          justAdded={cardParam === 'added'}
-          billingMode={client.billing_mode}
-          rateCents={client.rate_per_minute_cents}
-          monthlyCents={client.monthly_price_cents}
-          chatPlan={
-            isChat
-              ? {
-                  includedMessages: client.included_messages_per_month ?? 0,
-                  ratePerMessageCents: client.chat_rate_per_message_cents ?? 0,
-                }
-              : undefined
-          }
-        />
+        {/* Pods with no Stripe customer (invoiced outside the app) have nothing
+            to pay here, so the payment card would only mislead. */}
+        {client.stripe_customer_id && (
+          <PaymentMethodCard
+            slug={slug}
+            card={card}
+            justAdded={cardParam === 'added'}
+            billingMode={client.billing_mode}
+            rateCents={client.rate_per_minute_cents}
+            monthlyCents={client.monthly_price_cents}
+            chatPlan={
+              isChat
+                ? {
+                    includedMessages: client.included_messages_per_month ?? 0,
+                    ratePerMessageCents: client.chat_rate_per_message_cents ?? 0,
+                  }
+                : undefined
+            }
+          />
+        )}
 
         <div>
           <p className="text-[11px] uppercase tracking-[0.25em] text-muted">Overview</p>

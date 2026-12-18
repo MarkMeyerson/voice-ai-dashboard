@@ -1,9 +1,30 @@
 import { Resend } from 'resend'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 const FROM = process.env.RESEND_FROM_EMAIL || 'VoiceDesk <info@sherpatech.ai>'
 
 export function resendClient() {
   return new Resend(process.env.RESEND_API_KEY!)
+}
+
+// Per-pod summary email detail (clients.summary_email_mode). Read on its own
+// and tolerantly: if the column does not exist yet (migration not run) or the
+// query fails, the pod behaves as 'full', and pod resolution is never affected.
+export async function isMinimalSummaryEmail(
+  supabase: SupabaseClient,
+  clientId: string
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from('clients')
+      .select('summary_email_mode')
+      .eq('id', clientId)
+      .maybeSingle()
+    if (error) return false
+    return (data as { summary_email_mode?: string } | null)?.summary_email_mode === 'minimal'
+  } catch {
+    return false
+  }
 }
 
 // Zen-styled, email-safe HTML (inline styles, table layout, web-safe fonts only).
@@ -176,6 +197,8 @@ export async function sendCallSummaryEmail(args: {
   recordingUrl: string | null
   driveLink: string | null
   dashboardUrl: string
+  // Confidential pods: no transcript excerpt and no recording link.
+  minimal?: boolean
 }) {
   const mins = Math.floor(args.durationSeconds / 60)
   const secs = args.durationSeconds % 60
@@ -198,16 +221,17 @@ export async function sendCallSummaryEmail(args: {
     ? `<span style="display:inline-block;padding:2px 8px;font-size:11px;font-family:Helvetica,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase;background:${sentimentBg};color:${sentimentColor}">${args.sentiment}</span>`
     : '—'
 
-  const transcriptPreview = args.transcript
-    ? args.transcript.slice(0, 700) + (args.transcript.length > 700 ? '…' : '')
-    : null
+  const transcriptPreview =
+    args.transcript && !args.minimal
+      ? args.transcript.slice(0, 700) + (args.transcript.length > 700 ? '…' : '')
+      : null
 
   const links: string[] = []
   if (args.driveLink)
     links.push(
       `<a href="${args.driveLink}" style="color:#b1442b;text-decoration:none;font-weight:600">View full transcript</a>`
     )
-  if (args.recordingUrl)
+  if (args.recordingUrl && !args.minimal)
     links.push(
       `<a href="${args.recordingUrl}" style="color:#b1442b;text-decoration:none;font-weight:600">Listen to recording</a>`
     )
@@ -263,6 +287,8 @@ export async function sendChatSummaryEmail(args: {
   transcript: string | null
   driveLink: string | null
   dashboardUrl: string
+  // Confidential pods: no summary text and no transcript excerpt.
+  minimal?: boolean
 }) {
   const mins = Math.floor(args.durationSeconds / 60)
   const secs = args.durationSeconds % 60
@@ -286,9 +312,10 @@ export async function sendChatSummaryEmail(args: {
     : '—'
 
   const esc = (s: string) => s.replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const transcriptPreview = args.transcript
-    ? esc(args.transcript.slice(0, 700)) + (args.transcript.length > 700 ? '…' : '')
-    : null
+  const transcriptPreview =
+    args.transcript && !args.minimal
+      ? esc(args.transcript.slice(0, 700)) + (args.transcript.length > 700 ? '…' : '')
+      : null
 
   const bodyHtml = `
     <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
@@ -306,7 +333,7 @@ export async function sendChatSummaryEmail(args: {
       </tr>
     </table>
     ${
-      args.summary
+      args.summary && !args.minimal
         ? `<p style="font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.7;color:#3a362c;margin:16px 0 0"><strong>Summary:</strong> ${esc(args.summary)}</p>`
         : ''
     }

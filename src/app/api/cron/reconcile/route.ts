@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { callToRow, syncAgentChats, type RetellCall } from '@/lib/retell'
 import { ensureClientFolder, uploadTranscriptToDrive } from '@/lib/drive'
-import { sendCallSummaryEmail, sendChatSummaryEmail, sendEmail } from '@/lib/email'
+import { sendCallSummaryEmail, sendChatSummaryEmail, sendEmail, isMinimalSummaryEmail } from '@/lib/email'
 import { reportCallUsageOnce, reportChatUsageDeltas } from '@/lib/metering'
 import { rowMessages } from '@/lib/usage'
 
@@ -211,6 +211,7 @@ export async function GET(request: NextRequest) {
             recordingUrl: call.recording_url ?? null,
             driveLink,
             dashboardUrl: `${appUrl}/${client.slug}`,
+            minimal: await isMinimalSummaryEmail(supabase, client.id),
           })
           await supabase
             .from('calls')
@@ -292,6 +293,7 @@ export async function GET(request: NextRequest) {
                   transcript: row.transcript ?? null,
                   driveLink,
                   dashboardUrl: `${appUrl}/${client.slug}`,
+            minimal: await isMinimalSummaryEmail(supabase, client.id),
                 })
                 await supabase
                   .from('calls')
