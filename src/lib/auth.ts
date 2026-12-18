@@ -27,6 +27,18 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
   return profile as Profile | null
 })
 
+export type PodLink = { id: string; name: string; slug: string }
+
+// Every pod the signed-in CLIENT login may open: its primary pod plus any
+// extra pods granted in profile_clients. RLS decides (can_access_client), so
+// this is correct before and after that migration runs. Not for admins — the
+// admin policy returns every pod.
+export const getAccessiblePods = cache(async (): Promise<PodLink[]> => {
+  const supabase = await createClient()
+  const { data } = await supabase.from('clients').select('id, name, slug').order('name')
+  return (data ?? []) as PodLink[]
+})
+
 // Gate an admin-only page/route.
 export async function requireAdmin(): Promise<Profile> {
   const profile = await getProfile()

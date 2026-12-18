@@ -169,6 +169,36 @@ create policy client_read_own_calls    on public.calls        for select using (
 create policy client_read_own_invoices on public.invoices     for select using (client_id = public.current_client_id());
 create policy client_read_own_agents   on public.pod_agents   for select using (client_id = public.current_client_id());
 
+-- One login, several pods (2026-12-17, see migrations/20261217_multi_pod_logins.sql).
+-- profiles.client_id is the primary pod; profile_clients grants extra ones, and
+-- the four client read policies above are replaced by can_access_client().
+create table if not exists public.profile_clients (
+  profile_id  uuid not null references public.profiles (id) on delete cascade,
+  client_id   uuid not null references public.clients (id)  on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (profile_id, client_id)
+);
+alter table public.profile_clients enable row level security;
+create policy admin_all_profile_clients   on public.profile_clients for all using (public.is_admin()) with check (public.is_admin());
+create policy client_read_own_memberships on public.profile_clients for select using (profile_id = auth.uid());
+
+create or replace function public.can_access_client(cid uuid)
+  returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles
+                  where id = auth.uid() and client_id = cid)
+      or exists (select 1 from public.profile_clients
+                  where profile_id = auth.uid() and client_id = cid)
+$$;
+
+drop policy client_read_own_client   on public.clients;
+drop policy client_read_own_calls    on public.calls;
+drop policy client_read_own_invoices on public.invoices;
+drop policy client_read_own_agents   on public.pod_agents;
+create policy client_read_own_client   on public.clients    for select using (public.can_access_client(id));
+create policy client_read_own_calls    on public.calls      for select using (public.can_access_client(client_id));
+create policy client_read_own_invoices on public.invoices   for select using (public.can_access_client(client_id));
+create policy client_read_own_agents   on public.pod_agents for select using (public.can_access_client(client_id));
+
 -- NOTE: webhooks (Retell/Stripe) write using the service-role key, which BYPASSES RLS by design.
 -- Clients have NO insert/update/delete policies, so they can only ever read their own rows.
 

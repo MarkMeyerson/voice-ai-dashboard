@@ -73,6 +73,14 @@ export default async function Home() {
                   Enter admin
                 </Link>
               )}
+              {profile.role === 'client' && (
+                <Link
+                  href="/pods"
+                  className="rounded-full bg-ink px-6 py-3 text-sm font-medium tracking-wide text-card transition hover:bg-ink/90"
+                >
+                  Open my dashboard
+                </Link>
+              )}
               <SignOut className="rounded-full border border-ink/20 bg-transparent px-6 py-3 text-sm font-medium tracking-wide text-ink transition hover:bg-card" />
             </div>
           </div>
