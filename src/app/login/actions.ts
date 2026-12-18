@@ -23,12 +23,14 @@ export async function login(
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role, client_id, clients(slug)')
+    .select('role')
     .eq('id', user!.id)
     .maybeSingle()
 
   if (profile?.role === 'admin') redirect('/admin')
 
-  const slug = (profile?.clients as { slug?: string } | null)?.slug
-  redirect(slug ? `/${slug}` : '/')
+  // One pod: straight in. Several (a login granted extra pods): the picker.
+  const { data: pods } = await supabase.from('clients').select('slug').order('name')
+  if (!pods?.length) redirect('/')
+  redirect(pods.length === 1 ? `/${pods[0].slug}` : '/pods')
 }

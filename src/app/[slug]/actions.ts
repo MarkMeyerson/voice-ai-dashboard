@@ -37,16 +37,23 @@ export async function syncCalls(slug: string) {
   const profile = await getProfile()
   if (!profile) redirect('/login')
 
+  // RLS decides who may act on this pod: a client login only on pods it can
+  // open (primary or granted), an admin on any.
+  const supabase = await createClient()
+  const { data: allowed } = await supabase
+    .from('clients')
+    .select('id')
+    .eq('slug', slug)
+    .maybeSingle()
+  if (!allowed) return
+
   const admin = createAdminClient()
   const { data: client } = await admin
     .from('clients')
     .select('id, rate_per_minute_cents, chat_rate_per_message_cents, message_basis, retell_api_key, retell_agent_id')
-    .eq('slug', slug)
+    .eq('id', allowed.id)
     .maybeSingle()
   if (!client) return
-
-  // Clients (RLS) can only act on their own pod; admins on any.
-  if (profile.role !== 'admin' && profile.client_id !== client.id) return
 
   const { data: pa } = await admin
     .from('pod_agents')

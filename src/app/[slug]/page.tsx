@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { getProfile } from '@/lib/auth'
+import { getAccessiblePods, getProfile } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { getDefaultPaymentMethodAny } from '@/lib/stripe'
 import { Logo } from '@/components/brand'
@@ -37,6 +37,10 @@ export default async function ClientDashboard({
   if (!client) redirect(profile.role === 'admin' ? '/admin' : '/')
 
   const isChat = client.channel === 'chat'
+
+  // A client login granted more than one pod gets a link back to the picker.
+  const hasOtherPods =
+    profile.role !== 'admin' && (await getAccessiblePods()).length > 1
 
   // Pods without Stripe billing (archives) get no divider and no exclusions.
   const billingStartsAt = client.stripe_customer_id
@@ -86,6 +90,11 @@ export default async function ClientDashboard({
           {profile.role === 'admin' && (
             <Link href="/admin" className="text-sm text-muted transition hover:text-ink">
               ← Admin
+            </Link>
+          )}
+          {hasOtherPods && (
+            <Link href="/pods" className="text-sm text-muted transition hover:text-ink">
+              Switch dashboard
             </Link>
           )}
           <Link
