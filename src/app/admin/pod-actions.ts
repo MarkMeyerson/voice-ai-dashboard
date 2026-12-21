@@ -14,6 +14,7 @@ import {
 } from '@/lib/stripe'
 import { callToRow, listAgentCalls, listAgents, syncAgentChats } from '@/lib/retell'
 import { sendInviteEmail } from '@/lib/email'
+import { getDriveDestination, driveDropBackfill } from '@/lib/drive-drop'
 
 // Delete a pod and everything tied to it (calls, agents, invoices, usage all
 // cascade via FK on delete). Also cancels the Stripe subscription, removes the
@@ -662,4 +663,26 @@ export async function updateClientPod(formData: FormData): Promise<void> {
   }
 
   redirect('/admin')
+}
+
+// Google Drive drop: write any transcript or recording this pod's calls are
+// missing in Drive. This is the backfill and the manual retry. Safe to press
+// twice: files already written are left alone.
+export async function sendMissingDriveFiles(
+  clientId: string
+): Promise<{ ok?: true; message?: string; error?: string }> {
+  await requireAdmin()
+  const admin = createAdminClient()
+  const dest = await getDriveDestination(admin, clientId)
+  if (!dest) return { error: 'The Drive drop is not switched on for this pod.' }
+  const s = await driveDropBackfill(admin, dest, {
+    maxAttempts: null,
+    deadlineMs: Date.now() + 240 * 1000,
+  })
+  return {
+    ok: true,
+    message:
+      `${s.written} file(s) written, ${s.failed} failed, ${s.waiting} waiting. ` +
+      (s.remaining > 0 ? `${s.remaining} call(s) still incomplete; press again.` : 'Every call has its files.'),
+  }
 }

@@ -5,6 +5,10 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { PodForm } from '@/components/pod-form'
 import { DeletePodButton } from '@/components/delete-pod-button'
 import { AttachStripeButton } from '@/components/attach-stripe-button'
+import { DriveBackfillButton } from '@/components/drive-backfill-button'
+
+// "Send missing files" (Google Drive drop) can copy several recordings.
+export const maxDuration = 300
 
 function dollars(cents: number) {
   return (cents / 100).toFixed(2)
@@ -39,6 +43,19 @@ export default async function EditPodPage({
     .from('profiles')
     .select('id, email')
     .eq('client_id', client.id)
+
+  // Google Drive drop, if this pod has one. Read tolerantly: before the
+  // migration runs these queries fail and the section simply does not show.
+  const { data: driveDest } = await supabase
+    .from('drive_destinations')
+    .select('enabled, file_prefix')
+    .eq('client_id', client.id)
+    .maybeSingle()
+  const { data: driveFiles } = driveDest
+    ? await supabase.from('call_drive_files').select('status').eq('client_id', client.id)
+    : { data: null }
+  const driveCount = (status: string) =>
+    (driveFiles ?? []).filter((f) => f.status === status).length
 
   // Merge the pod's agents from pod_agents + the legacy single-agent field.
   const agentMap = new Map<string, { id: string; name: string; channel?: 'voice' | 'chat' }>()
@@ -123,6 +140,20 @@ export default async function EditPodPage({
           </div>
         )}
       </div>
+
+      {/* Google Drive drop */}
+      {driveDest && (
+        <div className="mt-10 border border-ink/15 bg-card p-6">
+          <p className="text-[11px] uppercase tracking-[0.2em] text-muted">Google Drive drop</p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted">
+              {driveDest.enabled ? 'On' : 'Off'} · {driveCount('done')} file(s) written ·{' '}
+              {driveCount('failed')} failed · {driveCount('pending')} waiting
+            </p>
+            {driveDest.enabled && <DriveBackfillButton clientId={client.id} />}
+          </div>
+        </div>
+      )}
 
       {/* Danger zone */}
       <div className="mt-10 border border-red-200 bg-red-50/40 p-6">
