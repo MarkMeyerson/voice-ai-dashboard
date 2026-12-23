@@ -27,7 +27,8 @@ src/
     email.ts                       # Resend client + branded transactional templates
   app/
     login/ forgot-password/ reset-password/   # auth screens
-    auth/confirm/route.ts          # token-hash verifyOtp (email links work from any browser)
+    auth/confirm/                  # where emailed links land: a button completes them (verifyOtp by token hash)
+    auth/actions.ts                # request a sign-in link / a reset link (same answer for every address)
     admin/                         # admin: pods list, new, [slug]/edit, billing, settings
     admin/pod-actions.ts           # create / update / delete pod, fetchAgents (server actions)
     [slug]/                        # client portal (dashboard + settings) + actions.ts (payment, sync)
@@ -72,6 +73,15 @@ original freeze). Changes to an existing database go in `supabase/migrations/*.s
 - A Drive failure never breaks ingest: it is recorded, alerted once (call id and error only)
   and retried. To add a pod: run `scripts/drive-setup.mjs`, then insert its row (SQL in the migration).
 - Identity is an OAuth refresh token with the `drive.file` scope, so the app only sees files it made.
+
+### Signing in
+- Two ways: password, or "Email me a sign-in link" (`signInWithOtp`, `shouldCreateUser: false`).
+  The page answers the same for every address; failures only reach the server log, as a code.
+- Emailed links open `/auth/confirm`, which does nothing until the button is pressed, so mail
+  scanners cannot use a link up. The links use `{{ .TokenHash }}`; never `{{ .ConfirmationURL }}`.
+- Supabase sends those emails from its dashboard templates. Copies: `supabase/templates/`.
+- Send one person a link: pod edit page > Client logins > "Send sign-in link".
+- `/auth` pages are kept out of analytics (`site-analytics.tsx`): their address holds a token.
 
 ## Setup checklist (what to do for a new user)
 1. `npm install`, `cp .env.example .env.local`.
