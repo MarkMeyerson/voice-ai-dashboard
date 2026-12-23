@@ -62,11 +62,12 @@ export default function ResetPasswordPage() {
       setPending(false)
       return setError(error.message)
     }
-    // Sign the recovery session out so they sign in fresh with the new password.
-    await supabase.auth.signOut()
+    // Stay signed in here; end this login's sessions on other devices, as a
+    // reset always has. Best effort: the new password is already saved.
+    await supabase.auth.signOut({ scope: 'others' }).catch(() => {})
     setPending(false)
     setDone(true)
-    setTimeout(() => router.push('/login'), 1800)
+    setTimeout(() => router.push('/pods'), 1500)
   }
 
   return (
@@ -80,7 +81,7 @@ export default function ResetPasswordPage() {
             <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">
               New password
             </h1>
-            <p className="text-sm text-muted">Choose a new password to sign in.</p>
+            <p className="text-sm text-muted">Choose a new password. You will be signed in.</p>
           </div>
         </div>
 
@@ -91,7 +92,7 @@ export default function ResetPasswordPage() {
             </div>
             <p className="font-serif text-lg text-ink">Password updated</p>
             <p className="mt-1 text-sm text-muted">
-              Taking you to sign in with your new password…
+              You are signed in. Opening your dashboard…
             </p>
           </div>
         ) : status === 'invalid' ? (
@@ -146,7 +147,7 @@ export default function ResetPasswordPage() {
               disabled={pending || status !== 'ready'}
               className="group relative w-full rounded-full bg-ink px-3 py-3 text-sm font-medium tracking-wide text-card transition hover:bg-ink/90 disabled:opacity-60"
             >
-              {status === 'checking' ? 'Verifying link…' : pending ? 'Saving…' : 'Update password'}
+              {status === 'checking' ? 'Verifying link…' : pending ? 'Saving…' : 'Save and sign in'}
               <span className="absolute right-4 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-seal" />
             </button>
           </form>

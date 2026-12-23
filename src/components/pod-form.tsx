@@ -2,6 +2,7 @@
 
 import { startTransition, useState } from 'react'
 import { fetchAgents, createClientPod, updateClientPod } from '@/app/admin/pod-actions'
+import { SendLoginLinkButton } from '@/components/send-login-link-button'
 import { SubmitButton } from '@/components/submit-button'
 
 type Agent = { id: string; name: string; channel?: 'voice' | 'chat' }
@@ -533,6 +534,13 @@ export function PodForm(props: PodFormProps) {
                   >
                     {row.email}
                   </span>
+                  {!row.removed && initial && (
+                    <SendLoginLinkButton
+                      clientId={initial.id}
+                      userId={row.userId}
+                      email={row.email}
+                    />
+                  )}
                   {row.removed ? (
                     <button
                       type="button"

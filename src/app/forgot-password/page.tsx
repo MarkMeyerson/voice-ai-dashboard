@@ -2,12 +2,14 @@
 
 import Link from 'next/link'
 import { useActionState } from 'react'
-import { requestReset, type ForgotState } from './actions'
+import { requestReset, type LinkState } from '@/app/auth/actions'
 import { Logo } from '@/components/brand'
+import { LinkSent } from '@/components/link-sent'
 import { PropertyFooter, SummitBackdrop } from '@/components/summit'
+import { rememberEmail } from '@/lib/remembered-email'
 
 export default function ForgotPasswordPage() {
-  const [state, action, pending] = useActionState<ForgotState, FormData>(
+  const [state, action, pending] = useActionState<LinkState, FormData>(
     requestReset,
     undefined
   )
@@ -32,18 +34,13 @@ export default function ForgotPasswordPage() {
         </div>
 
         {state?.ok ? (
-          <div className="border border-ink/15 bg-card p-8 text-center">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-ink/20">
-              <span className="h-2 w-2 rounded-full bg-seal" />
-            </div>
-            <p className="font-serif text-lg text-ink">Check your inbox</p>
-            <p className="mt-1 text-sm text-muted">
-              If an account exists, a reset link is on its way.
-            </p>
-          </div>
+          <LinkSent kind="reset" />
         ) : (
           <form
             action={action}
+            onSubmit={(e) =>
+              rememberEmail(String(new FormData(e.currentTarget).get('email') ?? ''))
+            }
             className="space-y-6 border border-ink/15 bg-card p-8"
           >
             <label className="block space-y-2">

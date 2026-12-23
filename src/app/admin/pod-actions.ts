@@ -434,12 +434,7 @@ export async function createClientPod(formData: FormData): Promise<void> {
         })
 
         if (!password) {
-          const { data: link } = await admin.auth.admin.generateLink({
-            type: 'recovery',
-            email,
-            options: { redirectTo: `${appUrl}/reset-password` },
-          })
-          const inviteUrl = link?.properties?.action_link || `${appUrl}/login`
+          const inviteUrl = await setPasswordUrl(admin, email, appUrl)
           await sendInviteEmail({ to: email, clientName: name, inviteUrl })
         }
       }
@@ -635,12 +630,7 @@ export async function updateClientPod(formData: FormData): Promise<void> {
           email,
         })
 
-        const { data: link } = await admin.auth.admin.generateLink({
-          type: 'recovery',
-          email,
-          options: { redirectTo: `${appUrl}/reset-password` },
-        })
-        const inviteUrl = link?.properties?.action_link || `${appUrl}/login`
+        const inviteUrl = await setPasswordUrl(admin, email, appUrl)
         await sendInviteEmail({ to: email, clientName, inviteUrl })
       }
     } catch (e) {
@@ -663,6 +653,54 @@ export async function updateClientPod(formData: FormData): Promise<void> {
   }
 
   redirect('/admin')
+}
+
+// The "set my password" link for a login that was just created. It points at our
+// own confirm page: Supabase's action_link returns the session in the URL
+// fragment, which this app's browser client does not accept.
+async function setPasswordUrl(
+  admin: ReturnType<typeof createAdminClient>,
+  email: string,
+  appUrl: string
+): Promise<string> {
+  const { data } = await admin.auth.admin.generateLink({ type: 'recovery', email })
+  const hash = data?.properties?.hashed_token
+  return hash
+    ? `${appUrl}/auth/confirm?token_hash=${hash}&type=recovery&next=/reset-password`
+    : `${appUrl}/login`
+}
+
+// Email one of this pod's existing client logins a sign-in link: the same email
+// the sign-in page sends. Works on an existing login only, never creates one.
+export async function sendLoginLink(
+  clientId: string,
+  userId: string
+): Promise<{ ok?: true; message?: string; error?: string }> {
+  await requireAdmin()
+  const admin = createAdminClient()
+
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('id')
+    .eq('id', userId)
+    .eq('client_id', clientId)
+    .eq('role', 'client')
+    .maybeSingle()
+  if (!profile) return { error: 'That login does not belong to this pod.' }
+
+  const { data: found } = await admin.auth.admin.getUserById(userId)
+  const email = found?.user?.email
+  if (!email) return { error: 'That login has no email address.' }
+
+  const { error } = await admin.auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: false },
+  })
+  if (error?.status === 429) {
+    return { error: 'A link was sent less than a minute ago, or the hourly email limit is reached. Try again shortly.' }
+  }
+  if (error) return { error: 'The link could not be sent. Try again.' }
+  return { ok: true, message: `Sign-in link sent to ${email}. It works once, for one hour.` }
 }
 
 // Google Drive drop: write any transcript or recording this pod's calls are

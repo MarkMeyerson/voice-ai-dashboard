@@ -158,6 +158,7 @@ export async function sendEmail(args: {
   bodyHtml?: string
   ctaText?: string
   ctaUrl?: string
+  footnote?: string
 }) {
   const resend = resendClient()
   return resend.emails.send({
@@ -373,5 +374,7 @@ export async function sendInviteEmail(args: {
     intro: `You've been given access to the ${args.clientName} voice AI dashboard. Set a password to get in.`,
     ctaText: 'Set my password',
     ctaUrl: args.inviteUrl,
+    footnote:
+      'This link works once, for one hour. If it has expired, open it anyway and you can send yourself a new one.',
   })
 }
