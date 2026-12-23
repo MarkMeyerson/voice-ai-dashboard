@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server'
+import { after, NextResponse, type NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import {
   verifyRetellSignature,
@@ -10,6 +10,11 @@ import {
 import { reportCallUsageOnce, reportChatUsageDeltas } from '@/lib/metering'
 import { ensureClientFolder, uploadTranscriptToDrive } from '@/lib/drive'
 import { sendCallSummaryEmail, sendChatSummaryEmail, isMinimalSummaryEmail } from '@/lib/email'
+import { getDriveDestination, driveDropForCall } from '@/lib/drive-drop'
+
+// Headroom for the Google Drive drop, which runs after the response has been
+// sent (see after() below). The response itself is as quick as before.
+export const maxDuration = 300
 
 // Receives live VOICE (call_*) and CHAT (chat_*) events from Retell across
 // MANY agents / Retell accounts. A pod can own multiple agents; each pod can
@@ -191,6 +196,23 @@ export async function POST(request: NextRequest) {
     .select('id, email_sent_at')
     .single()
   if (error) return new NextResponse(error.message, { status: 500 })
+
+  // Google Drive drop (pods with an enabled drive_destinations row only; a
+  // no-op for every other pod). Runs after the response is sent, so a slow or
+  // failing Drive write can never delay or break ingest. Both events schedule
+  // it; the claim in call_drive_files lets only one of them write.
+  if (upserted?.id) {
+    const callRowId = upserted.id
+    const podId = client.id
+    after(async () => {
+      try {
+        const dest = await getDriveDestination(supabase, podId)
+        if (dest) await driveDropForCall(supabase, dest, callRowId)
+      } catch (e) {
+        console.error('[drive-drop] webhook pass failed', e)
+      }
+    })
+  }
 
   // Report usage to Stripe on call_ended, exactly once per call.
   if (event === 'call_ended' && upserted?.id) {

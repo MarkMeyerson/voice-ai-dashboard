@@ -203,6 +203,44 @@ create policy client_read_own_calls    on public.calls      for select using (pu
 create policy client_read_own_invoices on public.invoices   for select using (public.can_access_client(client_id));
 create policy client_read_own_agents   on public.pod_agents for select using (public.can_access_client(client_id));
 
+-- Google Drive drop (supabase/migrations/20261221_drive_drop.sql): per-pod
+-- destination and one row per call per file. Service-role only: RLS on, no
+-- policies, and the anon/authenticated grants are removed at the end of this file.
+create table if not exists public.drive_destinations (
+  client_id             uuid primary key references public.clients (id) on delete cascade,
+  enabled               boolean not null default false,
+  shared_drive_id       text not null,
+  root_folder_id        text,
+  transcripts_folder_id text not null,
+  recordings_folder_id  text not null,
+  file_prefix           text not null,
+  time_zone             text not null default 'America/New_York',
+  time_zone_label       text not null default 'ET',
+  alert_email           text,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now()
+);
+create table if not exists public.call_drive_files (
+  call_id     uuid not null references public.calls (id)   on delete cascade,
+  client_id   uuid not null references public.clients (id) on delete cascade,
+  kind        text not null check (kind in ('transcript', 'recording')),
+  status      text not null default 'pending'
+              check (status in ('pending', 'done', 'failed', 'skipped')),
+  file_id     text,
+  file_name   text,
+  error       text,
+  attempts    integer not null default 0,
+  claimed_at  timestamptz,
+  alerted_at  timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  primary key (call_id, kind)
+);
+create index if not exists call_drive_files_client_status_idx
+  on public.call_drive_files (client_id, status);
+alter table public.drive_destinations enable row level security;
+alter table public.call_drive_files   enable row level security;
+
 -- NOTE: webhooks (Retell/Stripe) write using the service-role key, which BYPASSES RLS by design.
 -- Clients have NO insert/update/delete policies, so they can only ever read their own rows.
 
@@ -215,3 +253,7 @@ grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
 grant all on all routines in schema public to anon, authenticated, service_role;
+
+-- Drive drop tables stay service-role only (after the blanket grants above).
+revoke all on public.drive_destinations from anon, authenticated;
+revoke all on public.call_drive_files   from anon, authenticated;

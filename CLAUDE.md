@@ -21,6 +21,9 @@ src/
     metering.ts                    # Stripe usage reporting (DB-first, idempotent): calls once, chats as deltas
     usage.ts                       # month bounds (Chicago), metered-message rule, usage card math
     drive.ts                       # transcript files in Supabase Storage (name is historical), signed URLs
+    gdrive.ts                      # Google Drive v3 over fetch (OAuth refresh token, shared-drive safe, chunked copy)
+    drive-drop.ts                  # per-pod Drive drop: transcript Doc + recording per call, idempotent, backfill
+    drive-drop-format.ts           # file names and the transcript document (pure)
     email.ts                       # Resend client + branded transactional templates
   app/
     login/ forgot-password/ reset-password/   # auth screens
@@ -59,6 +62,16 @@ original freeze). Changes to an existing database go in `supabase/migrations/*.s
   `pod_agents.channel` tells the cron which agents are chat agents.
 - Ongoing chats are re-upserted so counts grow; greeting-only chats (no user turn) meter as 0.
 - Never show the word "Retell" in a client view.
+
+### Google Drive drop (first pod: IRC, `supabase/migrations/20261221_drive_drop.sql`)
+- Off unless `drive_destinations` has an enabled row for the pod. Then each finished voice call
+  gets a transcript Google Doc and its original recording in the pod's shared-drive folders.
+- Runs in `after()` from the Retell webhook (both events; `call_drive_files` is claimed so only
+  one writes), is retried by the reconcile cron, and "Send missing files" on the pod's admin
+  edit page is the backfill. `call_drive_files` is the idempotency record and the log.
+- A Drive failure never breaks ingest: it is recorded, alerted once (call id and error only)
+  and retried. To add a pod: run `scripts/drive-setup.mjs`, then insert its row (SQL in the migration).
+- Identity is an OAuth refresh token with the `drive.file` scope, so the app only sees files it made.
 
 ## Setup checklist (what to do for a new user)
 1. `npm install`, `cp .env.example .env.local`.

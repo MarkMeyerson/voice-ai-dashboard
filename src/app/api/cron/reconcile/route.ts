@@ -5,8 +5,14 @@ import { ensureClientFolder, uploadTranscriptToDrive } from '@/lib/drive'
 import { sendCallSummaryEmail, sendChatSummaryEmail, sendEmail, isMinimalSummaryEmail } from '@/lib/email'
 import { reportCallUsageOnce, reportChatUsageDeltas } from '@/lib/metering'
 import { rowMessages } from '@/lib/usage'
+import { getDriveDestination, driveDropBackfill, CRON_MAX_ATTEMPTS } from '@/lib/drive-drop'
 
-export const maxDuration = 120
+// Raised from 120 for the Drive sweep at the end, which may copy a recording.
+export const maxDuration = 300
+// The Drive sweep starts no new call after this much of the run has passed.
+const DRIVE_SWEEP_BUDGET_MS = 150 * 1000
+// The Drive sweep retries calls this far back (the admin button has no limit).
+const DRIVE_SWEEP_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000
 
 // Safety net for webhook failures (Vercel Cron, every 15 min on Pro): pulls
 // recent calls from Retell (source of truth) for every pod, upserts anything
@@ -27,6 +33,7 @@ function endedLongAgo(startedAt: string | null, durationSeconds: number) {
 }
 
 export async function GET(request: NextRequest) {
+  const startedMs = Date.now()
   // Fail closed: without CRON_SECRET this endpoint would be callable by anyone
   // (120s of Retell calls, meter writes and client emails per hit). Vercel
   // sends the secret automatically once it is set in the project env.
@@ -337,5 +344,28 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ recovered: recovered.length, emailed: emailed.length, polled })
+  // Google Drive drop: retry path for pods that have it switched on. Writes
+  // any transcript or recording the webhook pass did not finish. Idempotent,
+  // and isolated so a Drive problem cannot affect anything above.
+  const drive: string[] = []
+  try {
+    const { data: dests } = await supabase
+      .from('drive_destinations')
+      .select('client_id')
+      .eq('enabled', true)
+    for (const d of dests ?? []) {
+      const dest = await getDriveDestination(supabase, d.client_id)
+      if (!dest) continue
+      const s = await driveDropBackfill(supabase, dest, {
+        sinceMs: Date.now() - DRIVE_SWEEP_LOOKBACK_MS,
+        maxAttempts: CRON_MAX_ATTEMPTS,
+        deadlineMs: startedMs + DRIVE_SWEEP_BUDGET_MS,
+      })
+      if (s.written || s.failed) drive.push(`${d.client_id}:+${s.written}/failed ${s.failed}`)
+    }
+  } catch (e) {
+    console.error('[reconcile] drive sweep failed', e)
+  }
+
+  return NextResponse.json({ recovered: recovered.length, emailed: emailed.length, polled, drive })
 }
